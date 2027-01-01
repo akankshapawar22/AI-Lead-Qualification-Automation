@@ -70,7 +70,7 @@ Create a Google Sheet with a tab named **`Leads`** and import [`sample_leads.csv
 ## Windows Setup (Prerequisites & Running n8n)
 
 ### 1. Prerequisites
-- **Node.js >= 24.0.0** (this machine was upgraded to Node.js `v24.22.3` via `winget`)
+- **Node.js >= 24.0.0** (tested with Node.js `v24.22.3`)
 - **n8n Community Edition** installed globally via npm
 
 > **PowerShell tip:** If Windows blocks `npm` or `n8n` with a `PSSecurityException` (`running scripts is disabled`), use `npm.cmd` and `n8n.cmd` instead of `npm` and `n8n`.
@@ -173,13 +173,3 @@ On first launch, create your free local n8n owner account (stored locally on you
 | Gemini `429 Too Many Requests` | Increase `batchInterval` (e.g., `6000`–`10000` ms) in the HTTP Request node's Batching option. |
 | Google OAuth `redirect_uri_mismatch` | Make sure the Redirect URI in Google Cloud Console matches n8n's exact callback URL (`http://localhost:5678/rest/oauth2-credential/callback`). |
 | Google Sheets row not updating | Verify the tab is named `Leads`, column headers match exactly (case-sensitive), and `Lead ID` values are unique. |
-
----
-
-## 2–5 Minute Internship Interview Demo Script
-
-1. **Problem (20s):** "Sales teams waste hours manually reading inbound enquiries and writing repetitive first replies. I built a free, local AI workflow in n8n to automate qualification while keeping a human in the loop before any email is sent."
-2. **Show the Google Sheet (30s):** Point out the 10 sample enquiries with varying budgets/timelines and blank output columns (`Lead Category`, `Reason`, `Follow-up Email Draft`, `Processing Status`).
-3. **Walk the n8n Canvas (60s):** Highlight the 6 nodes and sticky notes — reading sheets, filtering out processed rows for idempotency, building a strict JSON schema prompt in JavaScript, calling Gemini via Header Auth (no hardcoded keys) with rate-limit batching, safely parsing/catching errors, and updating rows by `Lead ID`.
-4. **Live Run + Results (90s):** Execute the workflow, show the updated sheet with Hot/Warm/Cold categories, reasoning, and personalized email drafts ready for review.
-5. **Prove Reliability (40s):** Re-run the workflow immediately to show **0 leads reprocessed** (saving API quota and preventing duplicates).
