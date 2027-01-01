@@ -1,0 +1,390 @@
+{
+  "name": "AI Sales Lead Qualification Automation (Gemini + Google Sheets)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b1f0c1a0-0001-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "b1f0c1a0-0002-4000-8000-000000000002",
+      "name": "Google Sheets - Read Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -380,
+        240
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets Account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Reads all rows from the 'Leads' sheet tab."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-lead-id-not-empty",
+              "leftValue": "={{ String($json[\"Lead ID\"] ?? \"\").trim() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "cond-not-already-processed",
+              "leftValue": "={{ String($json[\"Processing Status\"] ?? \"\").trim().toLowerCase() }}",
+              "rightValue": "processed",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1f0c1a0-0003-4000-8000-000000000003",
+      "name": "Filter - Unprocessed Leads Only",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -120,
+        240
+      ],
+      "notesInFlow": true,
+      "notes": "Skips blank rows and leads already marked 'Processed'."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build a safe, structured JSON request body for the Gemini API.\n// Using Code avoids JSON-escaping bugs when enquiries contain quotes or newlines.\n\nconst items = $input.all();\n\nreturn items.map((item) => {\n  const row = item.json;\n\n  const leadId = String(row['Lead ID'] ?? '').trim();\n  const name = String(row['Name'] ?? 'Unknown').trim();\n  const email = String(row['Email'] ?? '').trim();\n  const company = String(row['Company'] ?? 'Not provided').trim();\n  const enquiry = String(row['Customer Enquiry'] ?? '').trim();\n  const budget = String(row['Budget'] ?? 'Not specified').trim();\n  const timeline = String(row['Timeline'] ?? 'Not specified').trim();\n\n  const systemInstruction = [\n    'You are an experienced B2B sales lead qualification assistant.',\n    'Analyze the incoming customer enquiry and classify the lead into EXACTLY ONE category:',\n    '- Hot: Strong purchase intent, clear budget, and urgent requirement.',\n    '- Warm: Interested, but requires more information, internal approval, or has a longer timeline.',\n    '- Cold: Low or uncertain purchase intent, no active project, or no budget/timeline.',\n    '',\n    'Then write a concise, professional, personalized follow-up email DRAFT tailored to the lead.',\n    'Rules for follow_up_email:',\n    '- Start with a clear \"Subject:\" line followed by a blank line and the email body.',\n    '- Address the customer by first name and reference their company and enquiry naturally.',\n    '- For Hot leads: propose an immediate demo/kickoff call this week.',\n    '- For Warm leads: offer helpful info/pricing and suggest a low-pressure discovery call.',\n    '- For Cold leads: keep it brief, polite, and leave the door open without being pushy.',\n    '- Sign off as \"Best regards,\\nSales Team\" (do not invent fake sender phone numbers or URLs).',\n    '- Do NOT claim the email was sent; this is a draft for human review.',\n    '',\n    'Respond strictly as JSON matching the required schema.'\n  ].join('\\n');\n\n  const userPrompt = [\n    `Lead ID: ${leadId}`,\n    `Name: ${name}`,\n    `Email: ${email}`,\n    `Company: ${company}`,\n    `Budget: ${budget}`,\n    `Timeline: ${timeline}`,\n    `Customer Enquiry: ${enquiry}`\n  ].join('\\n');\n\n  const geminiRequestBody = {\n    systemInstruction: {\n      parts: [{ text: systemInstruction }]\n    },\n    contents: [\n      {\n        role: 'user',\n        parts: [{ text: userPrompt }]\n      }\n    ],\n    generationConfig: {\n      temperature: 0.2,\n      responseMimeType: 'application/json',\n      responseSchema: {\n        type: 'OBJECT',\n        properties: {\n          lead_category: {\n            type: 'STRING',\n            enum: ['Hot', 'Warm', 'Cold']\n          },\n          reason: {\n            type: 'STRING'\n          },\n          follow_up_email: {\n            type: 'STRING'\n          }\n        },\n        required: ['lead_category', 'reason', 'follow_up_email']\n      }\n    }\n  };\n\n  return {\n    json: {\n      leadId,\n      name,\n      email,\n      company,\n      enquiry,\n      budget,\n      timeline,\n      geminiRequestBody\n    }\n  };\n});"
+      },
+      "id": "b1f0c1a0-0004-4000-8000-000000000004",
+      "name": "Code - Prepare Gemini Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        140,
+        220
+      ],
+      "notesInFlow": true,
+      "notes": "Builds prompt + strict JSON schema payload safely."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.geminiRequestBody) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 4500
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "b1f0c1a0-0005-4000-8000-000000000005",
+      "name": "HTTP - Classify with Gemini AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        220
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "Gemini API Key (Header Auth)"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Uses Header Auth (x-goog-api-key). Batched 1 req / 4.5s for free-tier limits."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Safely parse Gemini's structured JSON output and handle any API or parsing errors.\n\nconst responseItems = $input.all();\nconst sourceItems = $('Code - Prepare Gemini Request').all();\nconst allowedCategories = new Set(['Hot', 'Warm', 'Cold']);\n\nreturn responseItems.map((item, idx) => {\n  const sourceIdx = item.pairedItem?.item ?? idx;\n  const lead = sourceItems[sourceIdx]?.json ?? {};\n  const leadId = lead.leadId ?? '';\n  const data = item.json ?? {};\n\n  // 1. Handle HTTP / API errors returned via continueRegularOutput\n  if (data.error) {\n    const errMsg = typeof data.error === 'string'\n      ? data.error\n      : (data.error.message ?? JSON.stringify(data.error));\n    return {\n      json: {\n        'Lead ID': leadId,\n        'Lead Category': 'Unclassified',\n        'Reason': `API Error: ${errMsg.slice(0, 250)}`,\n        'Follow-up Email Draft': '',\n        'Processing Status': 'Error'\n      }\n    };\n  }\n\n  try {\n    // 2. Extract generated text from Gemini REST response structure\n    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;\n    if (!rawText || typeof rawText !== 'string') {\n      throw new Error('Gemini returned an empty or unexpected response structure.');\n    }\n\n    // 3. Strip optional markdown code fences just in case\n    const cleanedText = rawText\n      .trim()\n      .replace(/^```json\\s*/i, '')\n      .replace(/^```\\s*/i, '')\n      .replace(/```\\s*$/, '')\n      .trim();\n\n    const parsed = JSON.parse(cleanedText);\n\n    // 4. Normalize and validate lead_category\n    const rawCategory = String(parsed.lead_category ?? '').trim();\n    const normalizedCategory = rawCategory\n      ? rawCategory.charAt(0).toUpperCase() + rawCategory.slice(1).toLowerCase()\n      : '';\n\n    if (!allowedCategories.has(normalizedCategory)) {\n      throw new Error(`Invalid lead_category returned: \"${rawCategory}\"`);\n    }\n\n    const reason = String(parsed.reason ?? '').trim();\n    const followUpEmail = String(parsed.follow_up_email ?? '').trim();\n\n    if (!reason || !followUpEmail) {\n      throw new Error('Missing \"reason\" or \"follow_up_email\" in Gemini JSON response.');\n    }\n\n    return {\n      json: {\n        'Lead ID': leadId,\n        'Lead Category': normalizedCategory,\n        'Reason': reason,\n        'Follow-up Email Draft': followUpEmail,\n        'Processing Status': 'Processed'\n      }\n    };\n  } catch (err) {\n    // 5. Capture parse/validation errors without crashing the remaining leads\n    return {\n      json: {\n        'Lead ID': leadId,\n        'Lead Category': 'Unclassified',\n        'Reason': `Parse Error: ${err.message.slice(0, 250)}`,\n        'Follow-up Email Draft': '',\n        'Processing Status': 'Error'\n      }\n    };\n  }\n});"
+      },
+      "id": "b1f0c1a0-0006-4000-8000-000000000006",
+      "name": "Code - Parse & Validate AI Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        220
+      ],
+      "notesInFlow": true,
+      "notes": "Validates JSON fields & handles errors per row."
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_YOUR_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Lead ID": "={{ $json[\"Lead ID\"] }}",
+            "Lead Category": "={{ $json[\"Lead Category\"] }}",
+            "Reason": "={{ $json[\"Reason\"] }}",
+            "Follow-up Email Draft": "={{ $json[\"Follow-up Email Draft\"] }}",
+            "Processing Status": "={{ $json[\"Processing Status\"] }}"
+          },
+          "matchingColumns": [
+            "Lead ID"
+          ],
+          "schema": [
+            {
+              "id": "Lead ID",
+              "displayName": "Lead ID",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Lead Category",
+              "displayName": "Lead Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Reason",
+              "displayName": "Reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Follow-up Email Draft",
+              "displayName": "Follow-up Email Draft",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "Processing Status",
+              "displayName": "Processing Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1f0c1a0-0007-4000-8000-000000000007",
+      "name": "Google Sheets - Update Lead Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        920,
+        220
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets Account"
+        }
+      },
+      "notesInFlow": true,
+      "notes": "Updates row by Lead ID. Saves draft ONLY — never sends emails."
+    },
+    {
+      "parameters": {
+        "content": "## AI Sales Lead Qualification\n\n1. **Read** enquiries from Google Sheets (`Leads` tab)\n2. **Filter** out blank rows & leads already marked `Processed`\n3. **Prepare** structured JSON prompt (JavaScript)\n4. **Classify** with Google Gemini API (rate-limit safe, retries enabled)\n5. **Validate** JSON & catch errors per lead\n6. **Update** the matching row with Category, Reason, Email Draft & Status\n\n**Safety:** Drafts are saved for human review. **No emails are sent automatically.**",
+        "height": 280,
+        "width": 390,
+        "color": 4
+      },
+      "id": "b1f0c1a0-0008-4000-8000-000000000008",
+      "name": "Sticky Note - Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Manual Setup Checklist\n\n- Both **Google Sheets** nodes: select your Google Sheets OAuth2 credential and paste your **Spreadsheet ID** (replace `REPLACE_WITH_YOUR_SPREADSHEET_ID`).\n- **HTTP - Classify with Gemini AI**: select a **Header Auth** credential with:\n  - Header Name: `x-goog-api-key`\n  - Header Value: *your Gemini API key from Google AI Studio*\n- If your AI Studio account uses a newer Flash model ID, update the model name in the HTTP Request URL.",
+        "height": 260,
+        "width": 410,
+        "color": 3
+      },
+      "id": "b1f0c1a0-0009-4000-8000-000000000009",
+      "name": "Sticky Note - Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        340,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Error Handling & Idempotency\n\n- Already `Processed` leads take the **False** branch and are skipped.\n- If Gemini returns a rate-limit or API error, `Retry on Fail` tries 3 times.\n- If a lead still fails, `continueRegularOutput` prevents the whole batch from crashing and marks that row `Error` for easy retry.",
+        "height": 180,
+        "width": 410,
+        "color": 6
+      },
+      "id": "b1f0c1a0-0010-4000-8000-000000000010",
+      "name": "Sticky Note - Reliability",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        340,
+        430
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Read Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Read Leads": {
+      "main": [
+        [
+          {
+            "node": "Filter - Unprocessed Leads Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter - Unprocessed Leads Only": {
+      "main": [
+        [
+          {
+            "node": "Code - Prepare Gemini Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Code - Prepare Gemini Request": {
+      "main": [
+        [
+          {
+            "node": "HTTP - Classify with Gemini AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP - Classify with Gemini AI": {
+      "main": [
+        [
+          {
+            "node": "Code - Parse & Validate AI Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Parse & Validate AI Output": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Update Lead Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "versionId": "11111111-1111-4111-8111-111111111111",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

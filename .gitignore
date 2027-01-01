@@ -1,0 +1,15 @@
+# Environment / secrets (never commit keys or credentials)
+.env
+.env.*
+*.key
+*.pem
+credentials*.json
+client_secret*.json
+
+# Local n8n data / runtime files
+.n8n/
+node_modules/
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
